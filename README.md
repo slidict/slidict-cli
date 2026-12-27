@@ -12,7 +12,7 @@ Unlike traditional slide generators, Slidict focuses on communication before sli
 
 ![Slidict presentation methods demo](docs/demo-methods.gif)
 
-[Read the walkthrough slides on slidict.io](https://slidict.io/slides/140)
+**Slides:** [From a rough idea to a slide deck, by answering four questions](https://slidict.io/slides/271)
 
 ## Features
 
