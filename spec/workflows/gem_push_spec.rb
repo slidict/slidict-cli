@@ -91,9 +91,9 @@ end
 RSpec.describe "gem-push.yml checkout and build isolation" do
   let(:steps) { GemPushWorkflow.steps }
 
-  it "checks out main using actions/checkout@v3 without persisting credentials" do
+  it "checks out main using a pinned v7.0.1 checkout action without persisting credentials" do
     checkout = GemPushWorkflow.step("Check out main")
-    expect(checkout.fetch("uses")).to eq("actions/checkout@v3")
+    expect(checkout.fetch("uses")).to eq("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
     expect(checkout.fetch("with")).to eq("ref" => "refs/heads/main", "fetch-depth" => 0,
                                          "persist-credentials" => false)
   end
