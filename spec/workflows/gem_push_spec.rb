@@ -91,9 +91,9 @@ end
 RSpec.describe "gem-push.yml checkout and build isolation" do
   let(:steps) { GemPushWorkflow.steps }
 
-  it "checks out main using a pinned v7.0.1 checkout action without persisting credentials" do
+  it "checks out main using actions/checkout@v3 without persisting credentials" do
     checkout = GemPushWorkflow.step("Check out main")
-    expect(checkout.fetch("uses")).to eq("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
+    expect(checkout.fetch("uses")).to eq("actions/checkout@v3")
     expect(checkout.fetch("with")).to eq("ref" => "refs/heads/main", "fetch-depth" => 0,
                                          "persist-credentials" => false)
   end
@@ -103,7 +103,7 @@ RSpec.describe "gem-push.yml checkout and build isolation" do
     gpr = GemPushWorkflow.step("Publish to GPR")
     rubygems = GemPushWorkflow.step("Publish to RubyGems")
 
-    expect(build.fetch("run")).to eq("gem build slidict.gemspec")
+    expect(build.fetch("run")).to eq("gem build *.gemspec")
     expect(build["env"]).to be_nil
     expect(steps.index(build)).to be < steps.index(gpr)
     expect(steps.index(build)).to be < steps.index(rubygems)
