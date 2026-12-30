@@ -6,21 +6,48 @@ on:
       - Changelog
     types:
       - completed
+    branches:
+      - main
+
+permissions: {}
 
 jobs:
   build:
     name: Build + Publish
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/changelog.yml'
     permissions:
       contents: write
       packages: write
 
     steps:
-      - uses: actions/checkout@v3
+      # Only check out main from this repository, never an untrusted triggering ref.
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify triggering commit is on main
+        env:
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TRIGGER_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid triggering commit SHA: $TRIGGER_SHA"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TRIGGER_SHA" HEAD; then
+            echo "::error::Triggering commit $TRIGGER_SHA is not an ancestor of main."
+            exit 1
+          fi
+          git checkout --detach "$TRIGGER_SHA"
 
       - name: Check if version file changed
         id: version_file
@@ -35,39 +62,52 @@ jobs:
         if: steps.version_file.outputs.changed == 'true'
         id: version
         run: |
-          version=$(grep -Eo "[0-9]+\.[0-9]+\.[0-9]+" lib/slidict/version.rb | head -n 1)
+          set -euo pipefail
+          version=$(grep -m 1 -Eo "[0-9]+\.[0-9]+\.[0-9]+" lib/slidict/version.rb)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
       - name: Set up Ruby 3.4
         if: steps.version_file.outputs.changed == 'true'
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: 3.4.3
+
+      # Build the gem without exposing any publishing credentials to the gemspec.
+      - name: Build gem
+        if: steps.version_file.outputs.changed == 'true'
+        run: gem build slidict.gemspec
 
       - name: Publish to GPR
         if: steps.version_file.outputs.changed == 'true'
         run: |
-          mkdir -p $HOME/.gem
-          touch $HOME/.gem/credentials
-          chmod 0600 $HOME/.gem/credentials
-          printf -- "---\n:github: ${GEM_HOST_API_KEY}\n" > $HOME/.gem/credentials
-          gem build *.gemspec
-          gem push --KEY github --host https://rubygems.pkg.github.com/${OWNER} *.gem
+          set -euo pipefail
+          trap 'rm -f "$HOME/.gem/credentials"' EXIT
+          umask 077
+          mkdir -p "$HOME/.gem"
+          touch "$HOME/.gem/credentials"
+          chmod 0600 "$HOME/.gem/credentials"
+          printf -- '---\n:github: %s\n' "${GEM_HOST_API_KEY}" > "$HOME/.gem/credentials"
+          gem push --KEY github --host "https://rubygems.pkg.github.com/${OWNER}" "slidict-${VERSION}.gem"
         env:
           GEM_HOST_API_KEY: "${{ secrets.GITHUB_TOKEN }}"
           OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ steps.version.outputs.version }}
 
       - name: Publish to RubyGems
         if: steps.version_file.outputs.changed == 'true'
         run: |
-          mkdir -p $HOME/.gem
-          touch $HOME/.gem/credentials
-          chmod 0600 $HOME/.gem/credentials
-          printf -- "---\n:rubygems_api_key: ${GEM_HOST_API_KEY}\n" > $HOME/.gem/credentials
-          gem build *.gemspec
-          gem push *.gem
+          set -euo pipefail
+          trap 'rm -f "$HOME/.gem/credentials"' EXIT
+          umask 077
+          mkdir -p "$HOME/.gem"
+          touch "$HOME/.gem/credentials"
+          chmod 0600 "$HOME/.gem/credentials"
+          printf -- '---\n:rubygems_api_key: %s\n' "${GEM_HOST_API_KEY}" > "$HOME/.gem/credentials"
+          gem push "slidict-${VERSION}.gem"
         env:
           GEM_HOST_API_KEY: "${{ secrets.RUBYGEMS_AUTH_TOKEN }}"
+          VERSION: ${{ steps.version.outputs.version }}
 
       - name: Publish release notes
         if: steps.version_file.outputs.changed == 'true'
